@@ -1,0 +1,121 @@
+From b13343ae3d6124706f6019d7b3324e3c85211477 Mon Sep 17 00:00:00 2001
+From: Darshan Hegde <96007698+DarshanHegde15@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 06:42:38 +0530
+Subject: [PATCH] Added fixes for miner bugs 1. Fixed our camera toast
+ triggering on any call 2. Fixed the boolean primitive 3. Fixed the refused
+ and accepted call case in AppEnforcer
+
+Change-Id: Ia4a633d39c0fcadc9d4b421af9d1c633efb51651
+---
+ .../server/camera/CameraServiceProxy.java     | 10 +++----
+ .../server/featuregate/AppEnforcer.java       |  2 +-
+ .../featuregate/FeatureGateService.java       | 27 ++++++++++++++++++-
+ 3 files changed, 32 insertions(+), 7 deletions(-)
+
+diff --git a/services/core/java/com/android/server/camera/CameraServiceProxy.java b/services/core/java/com/android/server/camera/CameraServiceProxy.java
+index bd1066465ef7..9b3238f488a3 100644
+--- a/services/core/java/com/android/server/camera/CameraServiceProxy.java
++++ b/services/core/java/com/android/server/camera/CameraServiceProxy.java
+@@ -871,16 +871,16 @@ public class CameraServiceProxy extends SystemService
+ 
+         @Override
+         public boolean isCameraDisabled(int userId) {
+-            final FeatureGateInternal featureGate = LocalServices.getService(FeatureGateInternal.class);
+-            if(featureGate != null && !featureGate.isFeatureAllowed(FeatureGateManager.FEATURE_CAMERA)) {
+-                featureGate.notifyBlocked(FeatureGateManager.FEATURE_CAMERA);
+-                return true;
+-            }
+             if (Binder.getCallingUid() != Process.CAMERASERVER_UID) {
+                 Slog.e(TAG, "Calling UID: " + Binder.getCallingUid()
+                         + " doesn't match expected camera service UID!");
+                 return false;
+             }
++            final FeatureGateInternal featureGate = LocalServices.getService(FeatureGateInternal.class);
++            if(featureGate != null && !featureGate.isFeatureAllowed(FeatureGateManager.FEATURE_CAMERA)) {
++                featureGate.notifyBlocked(FeatureGateManager.FEATURE_CAMERA);
++                return true;
++            }
+             final long ident = Binder.clearCallingIdentity();
+             try {
+                 DevicePolicyManager dpm = mContext.getSystemService(DevicePolicyManager.class);
+diff --git a/services/core/java/com/android/server/featuregate/AppEnforcer.java b/services/core/java/com/android/server/featuregate/AppEnforcer.java
+index 0baaa22a283f..d8a9e08f0be1 100644
+--- a/services/core/java/com/android/server/featuregate/AppEnforcer.java
++++ b/services/core/java/com/android/server/featuregate/AppEnforcer.java
+@@ -60,7 +60,7 @@ final class AppEnforcer implements FeatureEnforcer{
+             Slog.w(TAG, "setPackageSuspended failed for " + pkg, e);;
+             return;
+         }
+-        if (failed != null && failed.length == 0) {
++        if (failed != null && failed.length > 0) {
+             Slog.w(TAG, "PackageManager refused to " + (allowed ? "unsuspend " : "suspend ") + pkg);
+             return;
+         }
+diff --git a/services/core/java/com/android/server/featuregate/FeatureGateService.java b/services/core/java/com/android/server/featuregate/FeatureGateService.java
+index 28d765e7d063..0e5c86c99ab2 100644
+--- a/services/core/java/com/android/server/featuregate/FeatureGateService.java
++++ b/services/core/java/com/android/server/featuregate/FeatureGateService.java
+@@ -7,11 +7,13 @@ import android.app.featuregate.IFeatureGateListener;
+ import android.app.featuregate.IFeatureGateManager;
+ import android.content.ContentResolver;
+ import android.database.ContentObserver;
++import android.os.Build;
+ import android.os.ServiceSpecificException;
+ import android.content.Context;
+ import android.os.Binder;
+ import android.os.Process;
+ import android.os.RemoteCallbackList;
++import android.os.SystemClock;
+ import android.provider.Settings;
+ import android.util.ArrayMap;
+ import android.util.Slog;
+@@ -79,7 +81,7 @@ public final class FeatureGateService extends SystemService {
+     private final Handler mIoHandler = IoThread.getHandler();
+     private final Runnable mWriteRunnable = this::writeRulesNow;
+     private RestrictionNotifier mRestrictionNotifier;
+-    private Boolean mBootCompleted;
++    private boolean mBootCompleted;
+     private final AppEnforcer mAppEnforcer;
+     // From Settings.Global.FEATURE_GATE_ENABLED. Off until read at phase 500
+     private boolean mEnabled;
+@@ -618,6 +620,11 @@ public final class FeatureGateService extends SystemService {
+                         LocalServices.getService(FeatureGateInternal.class).notifyBlocked(ID);
+                         pw.println("OK");
+                         return 0;
++                    case "debug-hold-lock":
++                        final long ms = Long.parseLong(getNextArgRequired());
++                        debugHoldLock(ms);
++                        getOutPrintWriter().println("Holding mLock for " + ms + " ms");
++                        return 0;
+                     default:
+                         return handleDefaultCommands(cmd);
+                 }
+@@ -637,6 +644,24 @@ public final class FeatureGateService extends SystemService {
+             pw.println("    features");
+             pw.println("    internal-check <featureId>");
+             pw.println("    notify-blocked <featureId>");
++            pw.println("    debug-hold-lock <ms>: DEBUG, hold the service lock (reproduce ANRs).");
++        }
++    }
++    // Debug only : hold mLock on a background thread, to reproduce lock-contention ANRs
++    void debugHoldLock(long ms) {
++        if(!Build.IS_DEBUGGABLE) {
++            throw new SecurityException("debug-hold-lock is only available on debuggable builds");
+         }
++        new Thread(() -> {
++            Trace.traceBegin(TRACE_TAG, "FG:debugHoldLock");
++            try {
++                synchronized (mLock) {
++                    Slog.w(TAG, "DEBUG: holding mLock for " + ms + " ms");
++                    SystemClock.sleep(ms);
++                }
++            } finally {
++                Trace.traceEnd(TRACE_TAG);
++            }
++        }, "FG-debug-lock").start();
+     }
+ }
+\ No newline at end of file
+-- 
+2.53.0
+

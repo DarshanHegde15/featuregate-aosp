@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>FeatureGate Interview Prep</title>
+<link rel=preconnect href="https://fonts.googleapis.com"><link rel=preconnect href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&family=JetBrains+Mono:wght@400;600&display=swap" rel=stylesheet>
+<style>
+/* VOICE: a calm study sheet before an interview. IDEA: a printed station timetable of questions.
+   PICTURE: numbered questions hanging in a wide left margin; code folded under each answer.
+   COLOUR and TYPE: white, black, signal red, one grey; Archivo wide for titles, Archivo body, JetBrains Mono for code.
+   LAYOUT: strict left edge, thick top rule, sticky section links on wide screens. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#eee);--mute:light-dark(#5c5c5c,#a6a6a6);--rule:light-dark(#111,#eee);--red:light-dark(#e4002b,#ff4d6a);--code:light-dark(#f3f3f1,#1a1a1a);--soft:light-dark(#fbeef0,#2a1418)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px);max-width:1240px;margin:0 auto}
+h1,h2{font-stretch:112%;font-weight:800;line-height:1.08;text-wrap:balance;margin:0 0 .5em}
+h1{font-size:clamp(32px,5vw,50px)} h2{font-size:clamp(24px,3vw,32px);border-top:6px solid var(--rule);padding-top:14px}
+h3{font-size:19px;line-height:1.3;margin:0 0 6px}
+code{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.88em;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--code);padding:14px 16px;margin:0;font-size:13.5px;line-height:1.5} pre code{font-size:inherit;overflow-wrap:normal}
+html{scroll-padding-top:72px}
+.tip{color:var(--mute);font-size:15px;border-left:3px solid var(--mute);padding-left:12px}
+.warn{background:var(--soft);padding:8px 12px;font-size:15px}
+blockquote{margin:0 0 1em;padding:14px 18px;border-left:6px solid var(--red);font-size:17px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+.top{border-top:14px solid var(--red)}
+.lede{max-width:70ch;color:var(--mute);font-size:17px;margin:0}
+.scroll{display:flex;gap:6px 18px;flex-wrap:wrap;padding:12px max(5vw,16px);border-bottom:1px solid var(--rule);background:var(--bg);font-weight:600;font-size:15px}
+.scroll a{color:var(--ink);text-decoration:none;border-bottom:2px solid transparent;padding:6px 0}
+.scroll a:hover,.scroll a:focus-visible{border-color:var(--red);outline:none}
+@media(min-width:900px){.scroll{position:sticky;top:0;z-index:2}}
+</style>
+<header class="band top"><h1>FeatureGate: interview questions, answers, and the code to show</h1>
+<p class=lede>Read the fixes box and the pitch first. Then go through every <b style="color:var(--red)">Must know</b> question out loud. Answers are in your words; open “Code to show” to see the exact lines from your repo.</p></header>
+<nav class=scroll><a href="#fixes">Fixes first</a><a href="#pitch">How to introduce it</a><a href="#arch">Architecture and flow</a><a href="#binder">Binder and AIDL</a><a href="#threads">Threading and locking</a><a href="#sec">Security</a><a href="#enf">Enforcement in SystemUI, camera and PackageManager</a><a href="#persist">Persistence and the on/off switch</a><a href="#bugs">Bugs, debugging and testing</a><a href="#design">Design questions and follow-ups</a><a href="#rapid">Rapid facts</a></nav>
+<style>
+.fixbox{background:var(--soft);border-left:8px solid var(--red)}
+.fixbox h2{border-top:0;padding-top:0}
+.fixbox li{margin-bottom:10px}
+</style>
+<section class="band fixbox" id=fixes><h2>Fix these in your repo before 4 pm (15 minutes)</h2>
+<p>I read your code as it is on GitHub. A strict interviewer may open it while you talk. These lines don't match what your README says:</p>
+<ol>
+<li><b>AppEnforcer.java, line 63</b>: <code>if (failed != null &amp;&amp; failed.length == 0)</code> is the wrong condition. It means “the call <i>succeeded</i>”, so every successful suspension is logged as “refused”, the method returns early, and <code>mSuspended</code> is never updated, so dumpsys shows an empty list. It should be <code>failed != null &amp;&amp; failed.length &gt; 0</code>. Your README says this bug is fixed. Fix it and push.</li>
+<li><b>FeatureGateService.java, line 81</b>: <code>private Boolean mBootCompleted;</code> is still a boxed <code>Boolean</code> that starts as null. Your README says the boot-loop fix was “a primitive”. Change it to <code>private boolean mBootCompleted;</code> (it is only touched on mHandler, so it needs no lock). Today it doesn't crash only because of the order in which things are posted. If asked, say exactly that.</li>
+<li><b>CameraServiceProxy hook</b> (patch 0009): your check runs <i>before</i> the existing “caller must be cameraserver” UID check, so any caller of <code>isCameraDisabled</code> could trigger your toast. Moving it below the UID check is better. If you don't change it, mention it as an improvement.</li>
+<li>Optional: <code>isAllowedLocked</code> logs with <code>Slog.i</code> on every call (lines 256, 259), including every camera open. Remove those, or keep them and use them as your “what I'd improve” answer.</li>
+</ol></section>
+<section class=band id=pitch><h2>How to introduce it</h2>
+<h3>30 seconds (when they ask about your projects)</h3>
+<blockquote>“Apart from my project work, I built <b>FeatureGate</b>, a battery-aware feature-gating <b>system service in AOSP 15</b> that runs inside system_server. An admin sets rules like ‘camera only above 30% battery, or while charging’. The service listens to battery changes, re-evaluates every rule and enforces the result inside the platform: it hides navigation buttons and the notification shade through StatusBarManagerService, blocks camera opens with a hook in CameraServiceProxy, and suspends apps through PackageManager. I built the whole stack: the AIDL interface and a manager API, threading and locking, persistence with AtomicFile, a permission and SELinux policy, a Settings switch, dumpsys and shell commands, and Perfetto trace points. I tested it on a Pixel 9 Pro userdebug build.”</blockquote>
+<h3>Why you built it (one line)</h3>
+<blockquote>“At work I use framework APIs and system services every day; I wanted to understand how a real one is built end to end, from AIDL to SELinux to boot.”</blockquote>
+<p class=tip>If it's true, you can also add: “My current work involves battery-based policy at the app level; FeatureGate is how I'd do it inside the platform.” Use it only if it's accurate. Don't name the client.</p>
+<h3>2 minutes (when they say “explain in detail”)</h3>
+<ol>
+<li><b>The problem</b>: on managed devices, an admin may want non-essential features off when battery is low.</li>
+<li><b>Layers</b>: client API (AIDL + FeatureGateManager, registered in SystemServiceRegistry) → <code>FeatureGateService</code> in system_server → enforcers in SystemUI, camera and PackageManager.</li>
+<li><b>The core loop</b>: battery change → one lock → snapshot, update, diff → leave the lock → handler thread → enforcers, oneway listeners, notification.</li>
+<li><b>Design choices</b>: leaf lock with no calls out, own thread, LocalServices for camera, fail-open storage in DE, dormant off switch.</li>
+<li><b>Security</b>: SELinux find restriction + signature|privileged permission + kernel-stamped UID.</li>
+<li><b>One bug</b>: the boot loop at phase 500 and what it taught you.</li>
+</ol>
+<h3>What to show first, if you share your screen</h3>
+<p>README architecture diagram → <code>FeatureGateService.java</code>: <code>onStart/onBootPhase</code> (107–167) → <code>onBatteryIntent</code> (222–249) → <code>setRule</code> (441–463) → <code>SystemUiEnforcer.applyFlags</code> → sepolicy patch. Line numbers are from <code>src/…/FeatureGateService.java</code> in your repo.</p></section>
+<style>
+.q{position:relative;padding:22px 0 22px 64px;border-bottom:1px solid color-mix(in srgb,var(--rule) 25%,transparent)}
+.n{position:absolute;left:0;top:16px;font-stretch:125%;font-weight:800;font-size:34px;line-height:1;color:var(--red);width:56px}
+.star,.opt{display:inline-block;font-size:13px;font-weight:700;padding:2px 8px;margin-bottom:8px}
+.star{background:var(--red);color:#fff} .opt{border:1px solid var(--mute);color:var(--mute)}
+.a{max-width:78ch} .a p{margin:.4em 0 .7em} .a ul,.a ol{padding-left:1.2em} .a li{margin-bottom:6px}
+details{margin-top:8px}
+summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center;gap:8px;color:var(--red)}
+summary:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+figure{margin:10px 0 16px} figcaption{font-size:13.5px;color:var(--mute);margin-bottom:4px;font-family:"JetBrains Mono",monospace;overflow-wrap:anywhere}
+@media(max-width:600px){.q{padding-left:0}.n{position:static;display:block;font-size:26px;margin-bottom:6px}pre{font-size:12.5px}}
+</style>
+<section class=band id="arch"><h2>Architecture and flow</h2><article class=q><h3><span class=n>1</span>Walk me through the architecture. What happens when the battery drops below a rule&#x27;s threshold?</h3><span class=star>Must know</span><div class=a><p>“There are three parts: a <b>client API</b> (AIDL + <code>FeatureGateManager</code>), the <b>service</b> in system_server, and <b>enforcers</b> that apply decisions in other parts of the platform.</p>
+<p>The service listens to the sticky <code>BATTERY_CHANGED</code> broadcast on its own handler thread. When the level or charging state changes, it takes one lock, snapshots the allowed/blocked state of every rule, updates the battery values, and computes a <b>diff</b>: only the features whose state actually flipped. Then it leaves the lock and posts the diff to its handler, which calls the enforcers: SystemUiEnforcer hides Back/Home/Recents or the shade through StatusBarManagerService, AppEnforcer suspends apps through PackageManager, and the camera is blocked at open time through a hook in CameraServiceProxy. After that it sends oneway callbacks to registered apps and updates an ongoing notification listing what's restricted.”</p>
+<p class=tip>Point at the README diagram first, then open <code>onBatteryIntent</code>. Say “snapshot, diff, act outside the lock”.</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureGateService.java : 222-249, 295-346</figcaption><pre><code>// 1. Battery broadcast arrives on our own handler thread
+private void onBatteryIntent(Intent intent) {                       // 222
+    final int percent = level * 100 / scale;
+    final boolean charging = plugged != 0;
+    final ArrayMap&lt;String, Boolean&gt; changes;
+    synchronized (mLock) {                                         // 235
+        if (mBatteryKnown &amp;&amp; percent == mBatteryPercent &amp;&amp; charging == mCharging)
+            return;                       // temperature/voltage-only update: ignore
+        final ArraySet&lt;String&gt; ids = new ArraySet&lt;&gt;(mRules.keySet());
+        final ArrayMap&lt;String, Boolean&gt; before = snapshotLocked(ids);   // 2. state BEFORE
+        mBatteryPercent = percent; mCharging = charging; mBatteryKnown = true;
+        changes = diffLocked(ids, before);                              // 3. only what CHANGED
+    }
+    notifyListenerAsync(changes);                                   // 4. act OUTSIDE the lock
+}
+
+private void notifyListeners(ArrayMap&lt;String, Boolean&gt; changes) {  // 301, runs on mHandler
+    dispatchToEnforcers(changes);          // 5. SystemUI / camera / app enforcers
+    // 6. oneway callbacks to every registered app (RemoteCallbackList)
+    updateRestrictionNotification();       // 7. ongoing notification
+}</code></pre></figure><figure><figcaption>FeatureGateService.java : 252-262</figcaption><pre><code>@GuardedBy(&quot;mLock&quot;)
+private boolean isAllowedLocked(String featureId) {
+    if (!mEnabled) return true;                       // switched off = everything allowed
+    final FeatureRule rule = mRules.get(featureId);
+    if (rule == null) return true;                    // no rule = allowed
+    return mBatteryPercent &gt;= rule.getMinBatteryPercent()
+            || (rule.getAllowWhenCharging() &amp;&amp; mCharging);
+}</code></pre></figure></details></article><article class=q><h3><span class=n>2</span>Why build it as a system service? Why not a normal app?</h3><span class=star>Must know</span><div class=a><p>“Because the enforcement has to happen inside the platform. Hiding navigation buttons needs StatusBarManagerService, blocking camera needs a check where cameraserver asks system_server, and suspending apps needs PackageManager with system rights. An app can be force-stopped, killed or uninstalled, and it can't run before the user unlocks. A service in system_server is always running from boot, is the single source of truth, and other system code can call it in-process through LocalServices. Also, honestly, I wanted to learn how a real framework service is built: AIDL, manager, lifecycle, SELinux, persistence.”</p></div></article><article class=q><h3><span class=n>3</span>How did you add a new system service to AOSP? Which files did you touch?</h3><span class=star>Must know</span><div class=a><ol><li><b>AIDL</b> in <code>core/java/android/app/featuregate/</code>: <code>IFeatureGateManager</code>, <code>oneway IFeatureGateListener</code>, <code>FeatureRule</code> parcelable. Marked <code>@hide</code>, so no public API change.</li>
+<li><b>Manager</b> <code>FeatureGateManager</code> + a <code>Context.FEATURE_GATE_SERVICE</code> constant + <code>SystemServiceRegistry.registerService</code> so apps call <code>getSystemService(FeatureGateManager.class)</code>.</li>
+<li><b>Service</b> <code>FeatureGateService extends SystemService</code> in <code>services/core</code>, started from <code>SystemServer.startOtherServices()</code>.</li>
+<li><b>SELinux</b>: type in <code>service.te</code>, label in <code>service_contexts</code>, find rules in <code>feature_gate.te</code>. Without a label, servicemanager refuses to register the service.</li>
+<li><b>Permission</b> <code>MANAGE_FEATURE_GATES</code> in <code>core/res/AndroidManifest.xml</code>; granted to Shell.</li>
+<li><b>Soong</b>: an entry in <code>service_fuzzer_bindings.go</code>, because the build checks every service has a fuzzer or an exception.</li>
+<li><b>Settings</b> app switch and a <code>Settings.Global</code> key.</li></ol>
+<p class=tip>One commit per step in <code>patches/frameworks_base/0001…0014</code>. Mention it: it shows the order you built it.</p></div><details><summary>Code to show</summary><figure><figcaption>SystemServer.java (patch 0002) + SystemServiceRegistry.java</figcaption><pre><code>// services/java/com/android/server/SystemServer.java  -&gt; startOtherServices()
+t.traceBegin(&quot;StartFeatureGateService&quot;);
+mSystemServiceManager.startService(FeatureGateService.class);
+t.traceEnd();
+
+// core/java/android/app/SystemServiceRegistry.java
+registerService(Context.FEATURE_GATE_SERVICE, FeatureGateManager.class,
+        new CachedServiceFetcher&lt;FeatureGateManager&gt;() {
+            @Override
+            public FeatureGateManager createService(ContextImpl ctx)
+                    throws ServiceNotFoundException {
+                IBinder b = ServiceManager.getServiceOrThrow(Context.FEATURE_GATE_SERVICE);
+                return new FeatureGateManager(ctx.getOuterContext(),
+                        IFeatureGateManager.Stub.asInterface(b));
+            }});</code></pre></figure></details></article><article class=q><h3><span class=n>4</span>Explain the service lifecycle. Why do you load rules in onStart() and register the battery receiver at phase 500?</h3><span class=star>Must know</span><div class=a><p>“The constructor only creates objects: enforcers and the handler thread. In <code>onStart()</code> I load the saved rules <b>before</b> publishing the binder, so no client can ever see an empty rule set. Then I publish two faces: <code>publishBinderService</code> for apps and <code>publishLocalService</code> for system_server code.</p>
+<p>I wait for <b>PHASE_SYSTEM_SERVICES_READY (500)</b> for anything that calls other services: SettingsProvider for the ContentObserver, ActivityManager for <code>registerReceiver</code>. Before 500 those may not be ready. The battery broadcast is sticky, so registering returns the latest intent immediately and I post it to my handler: I get the real level without waiting for the next change.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureGateService.java : 93-113, 146-167</figcaption><pre><code>public FeatureGateService(Context context) {                 // 93
+    super(context);
+    registerEnforcer(new SystemUiEnforcer(context));
+    registerEnforcer(new CameraEnforcer());
+    mAppEnforcer = new AppEnforcer(context);
+    mHandlerThread = new ServiceThread(TAG, Process.THREAD_PRIORITY_BACKGROUND, false);
+    mHandlerThread.start();
+    mHandler = new Handler(mHandlerThread.getLooper());
+}
+
+@Override public void onStart() {                             // 108
+    loadRules();                                              // rules BEFORE anyone can call
+    publishBinderService(Context.FEATURE_GATE_SERVICE, mBinderService);       // for apps
+    publishLocalService(FeatureGateInternal.class, new LocalService());       // for system_server
+}
+
+@Override public void onBootPhase(int phase) {               // 147
+    if (phase == PHASE_SYSTEM_SERVICES_READY) {               // 500
+        cr.registerContentObserver(..FEATURE_GATE_ENABLED.., false,
+                new ContentObserver(mHandler) { ... });        // callbacks on OUR thread
+        onEnabledSettingsChanged();
+        registerBatteryReceiver();                            // sticky BATTERY_CHANGED
+        mHandler.post(() -&gt; { mBootCompleted = true;
+                              syncAppEnforcer(); updateRestrictionNotification(); });
+    }
+}</code></pre></figure></details></article><article class=q><h3><span class=n>5</span>publishBinderService vs publishLocalService: why both?</h3><span class=star>Must know</span><div class=a><p>“Binder is for other processes: apps and the shell. It costs an IPC, and it needs permission and SELinux checks. <b>LocalServices</b> is an in-process registry inside system_server: CameraServiceProxy calls <code>FeatureGateInternal.isFeatureAllowed()</code> as a plain Java call, no Binder, no parceling, no permission check, because it's already trusted code. That matters because the camera check runs on every camera open. I made <code>FeatureGateInternal</code> an abstract class in <code>services/core</code>, so it's not visible to apps at all.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureGateService.java : 401-419  +  CameraServiceProxy.java (patch 0009)</figcaption><pre><code>// FeatureGateInternal: in-process API, no Binder, no permission check
+private final class LocalService extends FeatureGateInternal {
+    @Override public boolean isFeatureAllowed(String featureId) {
+        if (featureId == null) return true;
+        synchronized (mLock) {            // leaf lock: no outgoing calls inside
+            return isAllowedLocked(featureId);
+        }
+    }
+    @Override public void notifyBlocked(String featureId) { ... toast ... }
+}
+
+// services/core/java/com/android/server/camera/CameraServiceProxy.java
+@Override
+public boolean isCameraDisabled(int userId) {     // cameraserver asks this on every open
+    final FeatureGateInternal featureGate = LocalServices.getService(FeatureGateInternal.class);
+    if (featureGate != null &amp;&amp; !featureGate.isFeatureAllowed(FeatureGateManager.FEATURE_CAMERA)) {
+        featureGate.notifyBlocked(FeatureGateManager.FEATURE_CAMERA);
+        return true;                              // open fails: CameraAccessException(CAMERA_DISABLED)
+    }
+    ... existing device-policy check ...
+}</code></pre></figure></details></article></section><section class=band id="binder"><h2>Binder and AIDL</h2><article class=q><h3><span class=n>6</span>Why is the listener interface oneway?</h3><span class=star>Must know</span><div class=a><p>“A normal Binder call blocks the caller until the other side returns. If system_server made a blocking call to an app and the app was slow or stuck, a system_server thread would hang, and in the worst case the watchdog kills system_server. With <code>oneway</code>, the call is queued in the app's process and system_server continues immediately. It can't return a value or throw back, which is fine for a notification. Calls to the same binder object are still delivered in order.”</p></div><details><summary>Code to show</summary><figure><figcaption>core/java/android/app/featuregate/IFeatureGateManager.aidl + IFeatureGateListener.aidl</figcaption><pre><code>/** @hide */
+interface IFeatureGateManager {
+    const int ERROR_UNKNOWN_FEATURE = 1;
+    const int ERROR_SERVICE_DISABLED = 2;
+
+    boolean isFeatureAllowed(String featureId);      // queries
+    List&lt;FeatureRule&gt; getRules();
+    void setRule(in FeatureRule rule);               // admin: MANAGE_FEATURE_GATES
+    void removeRule(String featureId);
+    void registerListener(IFeatureGateListener listener);
+    void unregisterListener(IFeatureGateListener listener);
+
+    // added later, at the END to keep transaction codes stable
+    List&lt;String&gt; getSupportedFeatures();
+}
+
+/** @hide */
+oneway interface IFeatureGateListener {   // system_server must never wait on an app
+    void onFeatureStateChanged(String featureId, boolean allowed);
+}</code></pre></figure></details></article><article class=q><h3><span class=n>7</span>How do errors travel across Binder? Why ServiceSpecificException?</h3><span class=star>Must know</span><div class=a><p>“Only a fixed set of exceptions is written into the reply Parcel: SecurityException, IllegalArgumentException, IllegalStateException, NullPointerException, UnsupportedOperationException, ServiceSpecificException and a few more. I use <b>ServiceSpecificException with error codes</b> defined as constants in the AIDL, so the meaning is part of the interface contract. The manager translates them: unknown feature → IllegalArgumentException, service disabled → IllegalStateException. <code>RemoteException</code> means system_server died, so I use <code>rethrowFromSystemServer()</code>, the framework convention. Apps never see Binder details.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureGateManager.java : 95-135  +  FeatureCatalog.enforceValid</figcaption><pre><code>// Service side: a typed error code that survives Binder
+throw new ServiceSpecificException(IFeatureGateManager.ERROR_UNKNOWN_FEATURE,
+        &quot;unknown feature: &quot; + featureId);
+
+// Manager side: apps see normal Java exceptions, never Binder details
+public void setRule(@NonNull FeatureRule rule) {
+    Objects.requireNonNull(rule, &quot;rule&quot;);                // fail fast in the app&#x27;s process
+    try {
+        mService.setRule(rule);
+    } catch (RemoteException e) {
+        throw e.rethrowFromSystemServer();               // system_server died
+    } catch (ServiceSpecificException e) {
+        throw translate(e);
+    }
+}
+private static RuntimeException translate(ServiceSpecificException e) {
+    switch (e.errorCode) {
+        case ERROR_UNKNOWN_FEATURE:  return new IllegalArgumentException(e.getMessage());
+        case ERROR_SERVICE_DISABLED: return new IllegalStateException(e.getMessage());
+        default: return new RuntimeException(e);
+    }
+}</code></pre></figure></details></article><article class=q><h3><span class=n>8</span>Why did you add getSupportedFeatures() at the end of the AIDL?</h3><span class=opt>Likely follow-up</span><div class=a><p>“AIDL gives each method a transaction code by its <b>position</b>. If I inserted it in the middle, every method after it would shift its code, and any client built against the old interface would call the wrong method. Adding at the end keeps existing codes stable. For a <i>stable</i> AIDL interface (like HALs) this is enforced by the API dump; mine is <code>@hide</code> platform-internal, but I followed the same rule.”</p></div><details><summary>Code to show</summary><figure><figcaption>core/java/android/app/featuregate/IFeatureGateManager.aidl + IFeatureGateListener.aidl</figcaption><pre><code>/** @hide */
+interface IFeatureGateManager {
+    const int ERROR_UNKNOWN_FEATURE = 1;
+    const int ERROR_SERVICE_DISABLED = 2;
+
+    boolean isFeatureAllowed(String featureId);      // queries
+    List&lt;FeatureRule&gt; getRules();
+    void setRule(in FeatureRule rule);               // admin: MANAGE_FEATURE_GATES
+    void removeRule(String featureId);
+    void registerListener(IFeatureGateListener listener);
+    void unregisterListener(IFeatureGateListener listener);
+
+    // added later, at the END to keep transaction codes stable
+    List&lt;String&gt; getSupportedFeatures();
+}
+
+/** @hide */
+oneway interface IFeatureGateListener {   // system_server must never wait on an app
+    void onFeatureStateChanged(String featureId, boolean allowed);
+}</code></pre></figure></details></article><article class=q><h3><span class=n>9</span>Explain your Parcelable. What breaks if the order differs?</h3><span class=star>Must know</span><div class=a><p>“A Parcel is a flat buffer with no field names. <code>writeToParcel</code> writes id, min, charging; the private Parcel constructor must read in exactly the same order. If the order differs, the reader takes the wrong bytes: a string length read as an int, garbage values, or an exception. I made FeatureRule immutable with <code>equals/hashCode</code> because it's used as a value in maps and compared in diffs. <code>readString8</code> is the UTF-8 variant used in newer framework code.”</p></div><details><summary>Code to show</summary><figure><figcaption>core/java/android/app/featuregate/FeatureRule.java</figcaption><pre><code>public final class FeatureRule implements Parcelable {
+    private final String mFeatureId;
+    private final int mMinBatteryPercent;
+    private final boolean mAllowWhenCharging;
+
+    // Unpack: must read in the SAME ORDER as writeToParcel writes
+    private FeatureRule(Parcel in) {
+        mFeatureId = in.readString8();
+        mMinBatteryPercent = in.readInt();
+        mAllowWhenCharging = in.readBoolean();
+    }
+    @Override public void writeToParcel(Parcel dest, int flags) {
+        dest.writeString8(mFeatureId);
+        dest.writeInt(mMinBatteryPercent);
+        dest.writeBoolean(mAllowWhenCharging);
+    }
+    public static final Creator&lt;FeatureRule&gt; CREATOR = ...;
+    // immutable, equals/hashCode/toString
+}</code></pre></figure></details></article><article class=q><h3><span class=n>10</span>How does your listener API work? Why wrap the Listener in a transport? Why clearCallingIdentity there?</h3><span class=star>Must know</span><div class=a><p>“The app implements a plain Java <code>Listener</code> and passes an <code>Executor</code>, the modern framework pattern, so the app decides which thread gets callbacks. Inside the manager I wrap it in <code>ListenerTransport</code>, which is the actual AIDL stub. A map from listener to transport makes register idempotent and lets unregister find the same binder.</p>
+<p>The callback arrives on an app binder thread with system_server as the calling identity. I clear the identity before running the app's code so that if the executor runs inline and the app makes its own Binder calls, they don't carry system_server's identity. That's what framework managers like LocationManager do.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureGateManager.java : 137-198</figcaption><pre><code>public interface Listener {                     // plain Java: apps never see AIDL
+    void onFeatureGateChanged(String featureId, boolean allowed);
+}
+
+public void registerListener(@CallbackExecutor Executor executor, Listener listener) {
+    synchronized (mLock) {
+        if (mTransports.containsKey(listener)) return;     // already registered
+        transport = new ListenerTransport(executor, listener);
+        mTransports.put(listener, transport);
+    }
+    mService.registerListener(transport);                  // Binder call, outside the lock
+}
+
+private static final class ListenerTransport extends IFeatureGateListener.Stub {
+    @Override public void onFeatureStateChanged(String featureId, boolean allowed) {
+        // arrives on an app binder thread -&gt; hand it to the app&#x27;s executor
+        final long ident = Binder.clearCallingIdentity();
+        try {
+            mExecutor.execute(() -&gt; mListener.onFeatureGateChanged(featureId, allowed));
+        } finally {
+            Binder.restoreCallingIdentity(ident);
+        }
+    }
+}</code></pre></figure></details></article><article class=q><h3><span class=n>11</span>What happens if a client app dies while registered? Why RemoteCallbackList?</h3><span class=star>Must know</span><div class=a><p>“<code>RemoteCallbackList</code> calls <code>linkToDeath</code> on every registered binder, so when the app process dies, the kernel's binder driver notifies us and the entry is removed automatically. No leak. <code>beginBroadcast</code> gives a snapshot, so register/unregister during a broadcast is safe. It allows only one broadcast at a time, which is why all broadcasts run on my single handler thread. A RemoteException during a call is caught and ignored, because the list cleans it up anyway.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureGateService.java : 61, 301-325, 491-505</figcaption><pre><code>private final RemoteCallbackList&lt;IFeatureGateListener&gt; mListeners = new RemoteCallbackList&lt;&gt;();
+
+public void registerListener(IFeatureGateListener listener) {     // Binder call
+    if (listener == null) throw new IllegalArgumentException(&quot;listener is null&quot;);
+    enforceEnabled();
+    mListeners.register(listener);          // linkToDeath inside: dead clients removed
+}
+
+// notifyListeners: runs only on mHandler, so broadcasts never overlap and stay in order
+final int n = mListeners.beginBroadcast();
+try {
+    for (int i = 0; i &lt; n; i++) {
+        final IFeatureGateListener l = mListeners.getBroadcastItem(i);
+        for (int j = 0; j &lt; changes.size(); j++) {
+            try { l.onFeatureStateChanged(changes.keyAt(j), changes.valueAt(j)); }
+            catch (RemoteException e) { /* client died: RemoteCallbackList removes it */ }
+        }
+    }
+} finally {
+    mListeners.finishBroadcast();
+}</code></pre></figure></details></article><article class=q><h3><span class=n>12</span>How does an app actually get the FeatureGateManager object?</h3><span class=opt>Likely follow-up</span><div class=a><p>“<code>getSystemService(FeatureGateManager.class)</code> → SystemServiceRegistry finds my <code>CachedServiceFetcher</code> → <code>ServiceManager.getServiceOrThrow("feature_gate")</code>. At this point <b>servicemanager checks SELinux</b>: does this app's domain have <code>find</code> on <code>feature_gate_service</code>? If yes, it returns the binder, and I wrap it with <code>Stub.asInterface</code> in a manager. The fetcher caches it per context.”</p></div><details><summary>Code to show</summary><figure><figcaption>SystemServer.java (patch 0002) + SystemServiceRegistry.java</figcaption><pre><code>// services/java/com/android/server/SystemServer.java  -&gt; startOtherServices()
+t.traceBegin(&quot;StartFeatureGateService&quot;);
+mSystemServiceManager.startService(FeatureGateService.class);
+t.traceEnd();
+
+// core/java/android/app/SystemServiceRegistry.java
+registerService(Context.FEATURE_GATE_SERVICE, FeatureGateManager.class,
+        new CachedServiceFetcher&lt;FeatureGateManager&gt;() {
+            @Override
+            public FeatureGateManager createService(ContextImpl ctx)
+                    throws ServiceNotFoundException {
+                IBinder b = ServiceManager.getServiceOrThrow(Context.FEATURE_GATE_SERVICE);
+                return new FeatureGateManager(ctx.getOuterContext(),
+                        IFeatureGateManager.Stub.asInterface(b));
+            }});</code></pre></figure></details></article></section><section class=band id="threads"><h2>Threading and locking (your strongest topic, expect deep follow-ups)</h2><article class=q><h3><span class=n>13</span>Explain the threading model of your service.</h3><span class=star>Must know</span><div class=a><p>“Four kinds of threads touch it. <b>Binder threads</b> run incoming calls like setRule. My own <b>ServiceThread</b> (background priority) runs battery handling, the settings observer, enforcers and listener broadcasts, so all of those are serialized and ordered. <b>IoThread</b> does disk writes. <b>UiThread</b> shows toasts.</p>
+<p>Shared state (rules, battery, enabled) is guarded by <b>one lock</b>, and it's a <b>leaf lock</b>: inside it I only read and write my own fields, I never call another service. Enforcer state is <b>thread-confined</b> to my handler thread, so it needs no lock. The enforcer map is only written in the constructor, so it's effectively immutable.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureGateService.java : 45-57, 67-69, 76-79 + BlockedNotifier</figcaption><pre><code>private final Object mLock = new Object();             // ONE leaf lock
+@GuardedBy(&quot;mLock&quot;) private final ArrayMap&lt;String, FeatureRule&gt; mRules = new ArrayMap&lt;&gt;();
+@GuardedBy(&quot;mLock&quot;) private int mBatteryPercent = 100;
+@GuardedBy(&quot;mLock&quot;) private boolean mCharging, mBatteryKnown;
+
+private final ServiceThread mHandlerThread;   // battery, settings, notify, enforcers
+private final Handler mHandler;
+private final Handler mIoHandler = IoThread.getHandler();   // disk writes
+// BlockedNotifier: UiThread.getHandler()                   // toasts
+
+// Thread                 | What runs there
+// binder threads         | setRule/removeRule/isFeatureAllowed from apps &amp; shell
+// mHandler (own thread)  | battery intent, settings observer, notify, enforcers
+// IoThread               | rules.xml writes (debounced)
+// UiThread               | toasts
+// callers (camera etc.)  | LocalService.isFeatureAllowed -&gt; takes mLock only</code></pre></figure></details></article><article class=q><h3><span class=n>14</span>Why don&#x27;t you call the enforcers or other services while holding your lock?</h3><span class=star>Must know</span><div class=a><p>“Two reasons. <b>Deadlock</b>: StatusBarManagerService, PackageManager and NotificationManager have their own locks. CameraServiceProxy calls <i>into</i> me and takes my lock. If I held my lock and called out while another thread holds their lock and calls into me, that's a lock-order inversion, a classic system_server deadlock, and the watchdog kills system_server. <b>Latency</b>: a call out can block; if I hold the lock during it, every binder thread calling isFeatureAllowed waits, including camera opens.</p>
+<p>So the pattern is: compute under the lock, copy the result, release, then act. You can see it in setRule, writeRulesNow and updateRestrictionNotification, where the comment says ‘outside the lock: it's a binder call to NMS’.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureGateService.java : 441-463</figcaption><pre><code>@Override
+public void setRule(FeatureRule rule) {
+    enforceManagePermission(&quot;setRule&quot;);          // 1. permission first
+    enforceEnabled();                            // 2. dormant? refuse
+    if (rule == null || ... min &lt; 0 || min &gt; 100) throw new IllegalArgumentException(...);
+    mCatalog.enforceValid(rule.getFeatureId());  // 3. validate OUTSIDE the lock (calls PMS)
+
+    final ArrayMap&lt;String, Boolean&gt; changes;
+    synchronized (mLock) {                       // 4. short critical section, no calls out
+        final ArraySet&lt;String&gt; ids = new ArraySet&lt;&gt;(mRules.keySet());
+        ids.add(rule.getFeatureId());
+        final ArrayMap&lt;String, Boolean&gt; before = snapshotLocked(ids);
+        mRules.put(rule.getFeatureId(), rule);
+        changes = diffLocked(ids, before);
+    }
+    Slog.i(TAG, &quot;setRule &quot; + rule + &quot; by uid &quot; + Binder.getCallingUid());
+    notifyListenerAsync(changes);                // 5. enforce + callbacks on mHandler
+    scheduleWrite();                             // 6. persist on IoThread (debounced)
+}</code></pre></figure></details></article><article class=q><h3><span class=n>15</span>Why snapshot and diff? Why not just re-apply everything on every battery change?</h3><span class=star>Must know</span><div class=a><p>“BATTERY_CHANGED fires often, for voltage and temperature too. First I drop updates where neither percent nor charging changed. Then the diff means enforcers only hear about features that actually flipped, so I don't call StatusBarManagerService or PackageManager on every percent change, and listeners don't get duplicate events. The same snapshot-diff code serves setRule, removeRule, battery changes and the on/off switch: one function decides ‘what changed’ for all four triggers.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureGateService.java : 222-249, 295-346</figcaption><pre><code>// 1. Battery broadcast arrives on our own handler thread
+private void onBatteryIntent(Intent intent) {                       // 222
+    final int percent = level * 100 / scale;
+    final boolean charging = plugged != 0;
+    final ArrayMap&lt;String, Boolean&gt; changes;
+    synchronized (mLock) {                                         // 235
+        if (mBatteryKnown &amp;&amp; percent == mBatteryPercent &amp;&amp; charging == mCharging)
+            return;                       // temperature/voltage-only update: ignore
+        final ArraySet&lt;String&gt; ids = new ArraySet&lt;&gt;(mRules.keySet());
+        final ArrayMap&lt;String, Boolean&gt; before = snapshotLocked(ids);   // 2. state BEFORE
+        mBatteryPercent = percent; mCharging = charging; mBatteryKnown = true;
+        changes = diffLocked(ids, before);                              // 3. only what CHANGED
+    }
+    notifyListenerAsync(changes);                                   // 4. act OUTSIDE the lock
+}
+
+private void notifyListeners(ArrayMap&lt;String, Boolean&gt; changes) {  // 301, runs on mHandler
+    dispatchToEnforcers(changes);          // 5. SystemUI / camera / app enforcers
+    // 6. oneway callbacks to every registered app (RemoteCallbackList)
+    updateRestrictionNotification();       // 7. ongoing notification
+}</code></pre></figure><figure><figcaption>FeatureGateService.java : 441-463</figcaption><pre><code>@Override
+public void setRule(FeatureRule rule) {
+    enforceManagePermission(&quot;setRule&quot;);          // 1. permission first
+    enforceEnabled();                            // 2. dormant? refuse
+    if (rule == null || ... min &lt; 0 || min &gt; 100) throw new IllegalArgumentException(...);
+    mCatalog.enforceValid(rule.getFeatureId());  // 3. validate OUTSIDE the lock (calls PMS)
+
+    final ArrayMap&lt;String, Boolean&gt; changes;
+    synchronized (mLock) {                       // 4. short critical section, no calls out
+        final ArraySet&lt;String&gt; ids = new ArraySet&lt;&gt;(mRules.keySet());
+        ids.add(rule.getFeatureId());
+        final ArrayMap&lt;String, Boolean&gt; before = snapshotLocked(ids);
+        mRules.put(rule.getFeatureId(), rule);
+        changes = diffLocked(ids, before);
+    }
+    Slog.i(TAG, &quot;setRule &quot; + rule + &quot; by uid &quot; + Binder.getCallingUid());
+    notifyListenerAsync(changes);                // 5. enforce + callbacks on mHandler
+    scheduleWrite();                             // 6. persist on IoThread (debounced)
+}</code></pre></figure></details></article><article class=q><h3><span class=n>16</span>Why your own ServiceThread instead of the main thread or a shared thread?</h3><span class=star>Must know</span><div class=a><p>“system_server's main thread is used by many services during boot. Running my work there is exactly what caused my boot loop bug. A dedicated thread gives me ordering (one thing at a time, in order), isolation (slow PackageManager calls don't delay others), and background priority because nothing here is latency critical. I pass <code>allowIo=false</code> so StrictMode flags disk access on it: disk goes to IoThread.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureGateService.java : 93-113, 146-167</figcaption><pre><code>public FeatureGateService(Context context) {                 // 93
+    super(context);
+    registerEnforcer(new SystemUiEnforcer(context));
+    registerEnforcer(new CameraEnforcer());
+    mAppEnforcer = new AppEnforcer(context);
+    mHandlerThread = new ServiceThread(TAG, Process.THREAD_PRIORITY_BACKGROUND, false);
+    mHandlerThread.start();
+    mHandler = new Handler(mHandlerThread.getLooper());
+}
+
+@Override public void onStart() {                             // 108
+    loadRules();                                              // rules BEFORE anyone can call
+    publishBinderService(Context.FEATURE_GATE_SERVICE, mBinderService);       // for apps
+    publishLocalService(FeatureGateInternal.class, new LocalService());       // for system_server
+}
+
+@Override public void onBootPhase(int phase) {               // 147
+    if (phase == PHASE_SYSTEM_SERVICES_READY) {               // 500
+        cr.registerContentObserver(..FEATURE_GATE_ENABLED.., false,
+                new ContentObserver(mHandler) { ... });        // callbacks on OUR thread
+        onEnabledSettingsChanged();
+        registerBatteryReceiver();                            // sticky BATTERY_CHANGED
+        mHandler.post(() -&gt; { mBootCompleted = true;
+                              syncAppEnforcer(); updateRestrictionNotification(); });
+    }
+}</code></pre></figure></details></article><article class=q><h3><span class=n>17</span>Can setRule and a battery update race? What guarantees consistency?</h3><span class=opt>Likely follow-up</span><div class=a><p>“They run on different threads, a binder thread and my handler thread, but each one does its read-modify-diff inside the same lock, so each diff is computed against a consistent state. The resulting diffs are both posted to the same single handler, so enforcers and listeners receive them in the order the changes were made. Enforcers never see two updates at the same time.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureGateService.java : 441-463</figcaption><pre><code>@Override
+public void setRule(FeatureRule rule) {
+    enforceManagePermission(&quot;setRule&quot;);          // 1. permission first
+    enforceEnabled();                            // 2. dormant? refuse
+    if (rule == null || ... min &lt; 0 || min &gt; 100) throw new IllegalArgumentException(...);
+    mCatalog.enforceValid(rule.getFeatureId());  // 3. validate OUTSIDE the lock (calls PMS)
+
+    final ArrayMap&lt;String, Boolean&gt; changes;
+    synchronized (mLock) {                       // 4. short critical section, no calls out
+        final ArraySet&lt;String&gt; ids = new ArraySet&lt;&gt;(mRules.keySet());
+        ids.add(rule.getFeatureId());
+        final ArrayMap&lt;String, Boolean&gt; before = snapshotLocked(ids);
+        mRules.put(rule.getFeatureId(), rule);
+        changes = diffLocked(ids, before);
+    }
+    Slog.i(TAG, &quot;setRule &quot; + rule + &quot; by uid &quot; + Binder.getCallingUid());
+    notifyListenerAsync(changes);                // 5. enforce + callbacks on mHandler
+    scheduleWrite();                             // 6. persist on IoThread (debounced)
+}</code></pre></figure></details></article></section><section class=band id="sec"><h2>Security</h2><article class=q><h3><span class=n>18</span>How did you secure the service?</h3><span class=star>Must know</span><div class=a><p>“Defence in depth, three layers. <b>SELinux</b> decides who can even look the service up: only <code>platform_app</code> (my admin console) and shell, with a <code>neverallow</code> so third-party apps can never be given access later. A <b>permission</b>, <code>MANAGE_FEATURE_GATES</code> with <code>signature|privileged</code>, decides who can change rules; I check it first in setRule/removeRule. <b>Binder's calling UID</b> is stamped by the kernel, so it can't be faked; I log it with each change. dumpsys checks the DUMP permission with <code>DumpUtils</code>.”</p></div><details><summary>Code to show</summary><figure><figcaption>core/res/AndroidManifest.xml, packages/Shell/AndroidManifest.xml (patch 0010)  +  FeatureGateService.java : 354-356</figcaption><pre><code>&lt;!-- frameworks/base/core/res/AndroidManifest.xml --&gt;
+&lt;!-- @hide Allows an application to create, change and remove FeatureGate rules. --&gt;
+&lt;permission android:name=&quot;android.permission.MANAGE_FEATURE_GATES&quot;
+    android:protectionLevel=&quot;signature|privileged&quot; /&gt;
+
+&lt;!-- frameworks/base/packages/Shell/AndroidManifest.xml  (so adb shell cmd works) --&gt;
+&lt;uses-permission android:name=&quot;android.permission.MANAGE_FEATURE_GATES&quot; /&gt;
+
+// FeatureGateService.java
+private void enforceManagePermission(String operation) {
+    getContext().enforceCallingOrSelfPermission(
+            Manifest.permission.MANAGE_FEATURE_GATES, operation);
+}</code></pre></figure><figure><figcaption>system/sepolicy patches 0001 + 0002</figcaption><pre><code># private/service_contexts
+feature_gate                u:object_r:feature_gate_service:s0
+
+# private/service.te   -- first version (0001): any app could look it up
+type feature_gate_service, app_api_service, system_server_service, service_manager_type;
+# private/service.te   -- tightened (0002): app_api_service removed
+type feature_gate_service, system_server_service, service_manager_type;
+
+# private/feature_gate.te
+# Only the admin console (platform-signed app) may look it up; shell already can (shell.te).
+allow platform_app feature_gate_service:service_manager find;
+# Third-party apps must never reach FeatureGate service, even if someone adds a rule later.
+neverallow untrusted_app_all feature_gate_service:service_manager find;
+
+# build/soong/service_fuzzer_bindings.go
+&quot;feature_gate&quot;: EXCEPTION_NO_FUZZER,</code></pre></figure></details></article><article class=q><h3><span class=n>19</span>What does SELinux add if you already check a permission?</h3><span class=star>Must know</span><div class=a><p>“The permission check runs inside my code, after the call has already reached me, and only on the methods where I wrote it. Queries like getRules have no permission check by design. SELinux works one step earlier, in servicemanager: an untrusted app can't get the binder at all, so it can't call any method or try malformed input. And it's enforced outside my code, so a bug in my checks doesn't open it up. My first policy marked it <code>app_api_service</code>, which lets every app find it; I tightened that in the second commit.”</p></div><details><summary>Code to show</summary><figure><figcaption>system/sepolicy patches 0001 + 0002</figcaption><pre><code># private/service_contexts
+feature_gate                u:object_r:feature_gate_service:s0
+
+# private/service.te   -- first version (0001): any app could look it up
+type feature_gate_service, app_api_service, system_server_service, service_manager_type;
+# private/service.te   -- tightened (0002): app_api_service removed
+type feature_gate_service, system_server_service, service_manager_type;
+
+# private/feature_gate.te
+# Only the admin console (platform-signed app) may look it up; shell already can (shell.te).
+allow platform_app feature_gate_service:service_manager find;
+# Third-party apps must never reach FeatureGate service, even if someone adds a rule later.
+neverallow untrusted_app_all feature_gate_service:service_manager find;
+
+# build/soong/service_fuzzer_bindings.go
+&quot;feature_gate&quot;: EXCEPTION_NO_FUZZER,</code></pre></figure></details></article><article class=q><h3><span class=n>20</span>What does signature|privileged mean? Why not a normal or dangerous permission?</h3><span class=opt>Likely follow-up</span><div class=a><p>“<b>signature</b>: granted only to apps signed with the same key as the platform. <b>privileged</b>: also granted to apps in <code>/system/priv-app</code> that are allowlisted in a privapp-permissions XML. A normal permission is granted to any app that asks, and a dangerous one just needs a user tap; changing device-wide restrictions must never be one tap away. Shell gets it through its manifest, so <code>adb shell cmd feature_gate</code> works.”</p></div><details><summary>Code to show</summary><figure><figcaption>core/res/AndroidManifest.xml, packages/Shell/AndroidManifest.xml (patch 0010)  +  FeatureGateService.java : 354-356</figcaption><pre><code>&lt;!-- frameworks/base/core/res/AndroidManifest.xml --&gt;
+&lt;!-- @hide Allows an application to create, change and remove FeatureGate rules. --&gt;
+&lt;permission android:name=&quot;android.permission.MANAGE_FEATURE_GATES&quot;
+    android:protectionLevel=&quot;signature|privileged&quot; /&gt;
+
+&lt;!-- frameworks/base/packages/Shell/AndroidManifest.xml  (so adb shell cmd works) --&gt;
+&lt;uses-permission android:name=&quot;android.permission.MANAGE_FEATURE_GATES&quot; /&gt;
+
+// FeatureGateService.java
+private void enforceManagePermission(String operation) {
+    getContext().enforceCallingOrSelfPermission(
+            Manifest.permission.MANAGE_FEATURE_GATES, operation);
+}</code></pre></figure></details></article><article class=q><h3><span class=n>21</span>Why do you call clearCallingIdentity in FeatureCatalog?</h3><span class=star>Must know</span><div class=a><p>“During a binder call, system_server runs with the <b>caller's</b> identity for permission checks. Since Android 11, package visibility means PackageManager hides packages from an app that hasn't declared it can see them. If I looked up <code>app:com.foo</code> as the caller, validation could say ‘package doesn't exist’ just because the caller can't see it. Validation is a system decision, so I clear the identity, do the lookup as system, and restore it in <code>finally</code>. The permission check runs before this, still as the caller. Clearing the identity is only safe after you've done the caller's checks.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureCatalog.java</figcaption><pre><code>private boolean packageExists(String pkg) {
+    // Look up as system: the CALLER&#x27;s package visibility must not affect validation.
+    final long ident = Binder.clearCallingIdentity();
+    try {
+        mContext.getPackageManager().getPackageInfo(pkg, 0);
+        return true;
+    } catch (PackageManager.NameNotFoundException e) {
+        return false;
+    } finally {
+        Binder.restoreCallingIdentity(ident);     // ALWAYS restore, in finally
+    }
+}</code></pre></figure></details></article><article class=q><h3><span class=n>22</span>enforceCallingPermission vs enforceCallingOrSelfPermission?</h3><span class=opt>Likely follow-up</span><div class=a><p>“<code>enforceCallingPermission</code> checks only the binder caller and fails if there's no incoming IPC. <code>...OrSelf</code> checks the caller during an IPC, and when there's no IPC it checks my own process, system_server, which has it. During a real binder call it still checks the caller, so it isn't weaker for apps; it just also works when my own code calls the method internally.”</p></div><details><summary>Code to show</summary><figure><figcaption>core/res/AndroidManifest.xml, packages/Shell/AndroidManifest.xml (patch 0010)  +  FeatureGateService.java : 354-356</figcaption><pre><code>&lt;!-- frameworks/base/core/res/AndroidManifest.xml --&gt;
+&lt;!-- @hide Allows an application to create, change and remove FeatureGate rules. --&gt;
+&lt;permission android:name=&quot;android.permission.MANAGE_FEATURE_GATES&quot;
+    android:protectionLevel=&quot;signature|privileged&quot; /&gt;
+
+&lt;!-- frameworks/base/packages/Shell/AndroidManifest.xml  (so adb shell cmd works) --&gt;
+&lt;uses-permission android:name=&quot;android.permission.MANAGE_FEATURE_GATES&quot; /&gt;
+
+// FeatureGateService.java
+private void enforceManagePermission(String operation) {
+    getContext().enforceCallingOrSelfPermission(
+            Manifest.permission.MANAGE_FEATURE_GATES, operation);
+}</code></pre></figure></details></article></section><section class=band id="enf"><h2>Enforcement in SystemUI, camera and PackageManager</h2><article class=q><h3><span class=n>23</span>How do you hide the navigation buttons and notification shade?</h3><span class=star>Must know</span><div class=a><p>“Through <code>IStatusBarService.disable()</code> and <code>disable2()</code>, the same mechanism lock task and device policy use. StatusBarManagerService keeps a record per <b>token</b> and ORs the flags of all clients, so I pass my own Binder token and I don't overwrite anyone else's flags. I recompute the full mask from my blocked set every time instead of toggling bits, so the state can't drift. SBMS keeps the records, so if SystemUI crashes and restarts, the flags are re-applied. My token is a local Binder in system_server, so it never ‘dies’; I clear my record explicitly by sending 0.”</p></div><details><summary>Code to show</summary><figure><figcaption>SystemUiEnforcer.java</figcaption><pre><code>// Identifies FeatureGate&#x27;s disable request inside StatusBarManagerService
+private final IBinder mToken = new Binder();
+private final ArraySet&lt;String&gt; mBlocked = new ArraySet&lt;&gt;();   // only touched on service thread
+
+private void applyFlags() {          // recompute the FULL mask every time
+    int flags1 = StatusBarManager.DISABLE_NONE;
+    if (all || mBlocked.contains(FEATURE_NAV_BACK))    flags1 |= StatusBarManager.DISABLE_BACK;
+    if (all || mBlocked.contains(FEATURE_NAV_HOME))    flags1 |= StatusBarManager.DISABLE_HOME;
+    if (all || mBlocked.contains(FEATURE_NAV_RECENTS)) flags1 |= StatusBarManager.DISABLE_RECENT;
+    if (shade) flags1 |= StatusBarManager.DISABLE_EXPAND;
+    int flags2 = shade ? (DISABLE2_NOTIFICATION_SHADE | DISABLE2_QUICK_SETTINGS) : DISABLE2_NONE;
+
+    // Sending 0 removes our record. Our token is a LOCAL Binder, so SBMS
+    // can&#x27;t rely on linkToDeath() to clean it up -&gt; explicit cleanup.
+    statusBar.disable(flags1, mToken, mContext.getOpPackageName());
+    statusBar.disable2(flags2, mToken, mContext.getOpPackageName());
+}</code></pre></figure></details></article><article class=q><h3><span class=n>24</span>How is the camera blocked? What about an already-open camera?</h3><span class=star>Must know</span><div class=a><p>“It's <b>preventive</b>. cameraserver already asks system_server <code>CameraServiceProxy.isCameraDisabled()</code> on every camera open; that's where device policy's camera disable is checked. I added a check there through LocalServices. If it returns true, cameraserver refuses the open, and the app gets <code>CameraAccessException</code> with CAMERA_DISABLED. A toast tells the user why.</p>
+<p>An already-open camera is <b>not closed</b>: that's a known limitation and a deliberate choice. Closing a camera in the middle of a recording would lose data. If needed, I'd close sessions via cameraserver, the way it evicts lower-priority clients.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureGateService.java : 401-419  +  CameraServiceProxy.java (patch 0009)</figcaption><pre><code>// FeatureGateInternal: in-process API, no Binder, no permission check
+private final class LocalService extends FeatureGateInternal {
+    @Override public boolean isFeatureAllowed(String featureId) {
+        if (featureId == null) return true;
+        synchronized (mLock) {            // leaf lock: no outgoing calls inside
+            return isAllowedLocked(featureId);
+        }
+    }
+    @Override public void notifyBlocked(String featureId) { ... toast ... }
+}
+
+// services/core/java/com/android/server/camera/CameraServiceProxy.java
+@Override
+public boolean isCameraDisabled(int userId) {     // cameraserver asks this on every open
+    final FeatureGateInternal featureGate = LocalServices.getService(FeatureGateInternal.class);
+    if (featureGate != null &amp;&amp; !featureGate.isFeatureAllowed(FeatureGateManager.FEATURE_CAMERA)) {
+        featureGate.notifyBlocked(FeatureGateManager.FEATURE_CAMERA);
+        return true;                              // open fails: CameraAccessException(CAMERA_DISABLED)
+    }
+    ... existing device-policy check ...
+}</code></pre></figure></details></article><article class=q><h3><span class=n>25</span>How do you block an app? Why suspend instead of disable or kill?</h3><span class=star>Must know</span><div class=a><p>“<code>PackageManager.setPackagesSuspended</code> with a <code>SuspendDialogInfo</code>. The icon turns grey, launching shows my dialog, its activities stop, and <b>its data is kept</b>. Disabling the package is too strong and changes the launcher; killing it doesn't stop the user from reopening it. PackageManager also records <i>who</i> suspended it, so my suspension doesn't conflict with another suspender's.</p>
+<p>Because PackageManager <b>persists</b> suspension across reboots, my in-memory start state ‘everything allowed’ might be wrong after reboot. So once at boot I reconcile: apply the real state of every app rule.”</p></div><details><summary>Code to show</summary><figure><figcaption>AppEnforcer.java  +  FeatureGateService.java : 196-208</figcaption><pre><code>public void onFeatureStateChanged(String featureId, boolean allowed) {
+    final String pkg = featureId.substring(FeatureGateManager.APP_PREFIX.length());
+    final SuspendDialogInfo dialog = allowed ? null :
+            new SuspendDialogInfo.Builder().setMessage(&quot;Blocked by FeatureGate: Battery too low&quot;).build();
+    final String[] failed = mContext.getPackageManager()
+            .setPackagesSuspended(new String[] {pkg}, !allowed, null, null, dialog);
+    // failed = packages PackageManager refused (e.g. a required system app)
+    ...
+}
+
+// PackageManager keeps suspension across reboots, so &quot;everything allowed&quot; is not
+// a safe starting assumption. Apply the real state of every app rule once at boot.
+private void syncAppEnforcer() {
+    synchronized (mLock) { /* collect app:* rules -&gt; isAllowedLocked */ }
+    for (...) mAppEnforcer.onFeatureStateChanged(id, allowed);    // outside the lock
+}</code></pre></figure></details></article><article class=q><h3><span class=n>26</span>How would you add a new feature, for example Wi-Fi?</h3><span class=star>Must know</span><div class=a><p>“The catalog already accepts wifi, hotspot, bluetooth and mobile_data; dispatch logs ‘No enforcer yet’ for them. I'd write a <code>WifiEnforcer implements FeatureEnforcer</code> that declares <code>getHandledFeatures() = {wifi}</code> and register it in the constructor. The core service doesn't change at all: it only computes allowed/blocked. <code>registerEnforcer</code> throws if two enforcers claim the same feature, so a mistake fails at boot on a test build instead of silently. Each enforcer call is wrapped in try/catch so one broken enforcer can't crash system_server.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureEnforcer.java  +  FeatureGateService.java : 328-366</figcaption><pre><code>// Called on FeatureGate&#x27;s service thread, never while FeatureGate&#x27;s lock is held.
+interface FeatureEnforcer {
+    String getName();
+    Set&lt;String&gt; getHandledFeatures();
+    void onFeatureStateChanged(String featureId, boolean allowed);
+    default void dump(PrintWriter pw) {}
+}
+
+private void registerEnforcer(FeatureEnforcer enforcer) {   // constructor only
+    for (String id : enforcer.getHandledFeatures()) {
+        final FeatureEnforcer old = mEnforcers.put(id, enforcer);
+        if (old != null) throw new IllegalStateException(id + &quot; handled by both ...&quot;);
+    }
+}
+
+private void dispatchToEnforcers(ArrayMap&lt;String, Boolean&gt; changes) {  // on mHandler, no lock
+    for (...) {
+        final FeatureEnforcer enforcer = enforcerFor(featureId);   // &quot;app:&quot; prefix -&gt; AppEnforcer
+        if (enforcer == null) { Slog.i(TAG, &quot;No enforcer yet for &quot; + featureId); continue; }
+        try {
+            enforcer.onFeatureStateChanged(featureId, allowed);
+            if (!allowed) LocalServices.getService(FeatureGateInternal.class).notifyBlocked(featureId);
+        } catch (RuntimeException e) {
+            // One broken enforcer must not crash system_server or stop the others.
+            Slog.e(TAG, &quot;enforcer &quot; + enforcer.getName() + &quot; failed for &quot; + featureId, e);
+        }
+    }
+}</code></pre></figure></details></article></section><section class=band id="persist"><h2>Persistence and the on/off switch</h2><article class=q><h3><span class=n>27</span>How are rules saved? Why AtomicFile and why a debounce?</h3><span class=star>Must know</span><div class=a><p>“In <code>/data/system/featuregate/rules.xml</code> using <b>AtomicFile</b>: it writes a temp file and renames it on <code>finishWrite</code>. A rename is atomic, so after a crash or power loss you have either the old file or the new one, never half of each. The format is versioned binary XML (ABX via <code>Xml.resolveSerializer</code>), like other system_server files.</p>
+<p>Writes run on IoThread, never on a binder thread. A 500 ms debounce turns ten quick setRule calls into one write. I copy the rules under the lock and write outside it, so disk speed never holds the lock.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureGateStore.java  +  FeatureGateService.java : 368-381</figcaption><pre><code>// /data/system/featuregate/rules.xml  (DE storage: readable before user unlock)
+private final File mDir = new File(Environment.getDataSystemDirectory(), &quot;featuregate&quot;);
+private final AtomicFile mFile = new AtomicFile(new File(mDir, &quot;rules.xml&quot;));
+
+void writeRules(List&lt;FeatureRule&gt; rules) {
+    FileOutputStream fos = null;
+    try {
+        fos = mFile.startWrite();                              // temp file
+        final TypedXmlSerializer out = Xml.resolveSerializer(fos);   // binary XML (ABX)
+        out.startTag(null, &quot;rules&quot;); out.attributeInt(null, &quot;version&quot;, VERSION);
+        for (FeatureRule r : rules) { ... &lt;rule id= minBattery= allowWhenCharging=/&gt; ... }
+        mFile.finishWrite(fos);                                 // atomic rename
+    } catch (IOException e) {
+        if (fos != null) mFile.failWrite(fos);                  // old file untouched
+    }
+}
+
+// FeatureGateService: debounced, many rules in a short time -&gt; one write
+private void scheduleWrite() {
+    mIoHandler.removeCallbacks(mWriteRunnable);
+    mIoHandler.postDelayed(mWriteRunnable, WRITE_DELAY_MS);     // 500 ms
+}
+private void writeRulesNow() {                                  // on IoThread
+    final List&lt;FeatureRule&gt; snapshot;
+    synchronized (mLock) { snapshot = new ArrayList&lt;&gt;(mRules.values()); }   // copy under lock
+    mStore.writeRules(snapshot);                                            // write outside it
+}</code></pre></figure></details></article><article class=q><h3><span class=n>28</span>Why /data/system and not /data/system_ce? (bug story)</h3><span class=star>Must know</span><div class=a><p>“My first version wrote to <code>/data/system_ce</code>. That's <b>credential-encrypted</b> storage: per-user folders, locked until the user unlocks. The rules are needed at boot, before unlock, so it didn't work. <code>/data/system</code> is <b>device-encrypted</b>, available right after boot. The rules are device-wide, not per user, so DE storage is the correct place.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureGateStore.java  +  FeatureGateService.java : 368-381</figcaption><pre><code>// /data/system/featuregate/rules.xml  (DE storage: readable before user unlock)
+private final File mDir = new File(Environment.getDataSystemDirectory(), &quot;featuregate&quot;);
+private final AtomicFile mFile = new AtomicFile(new File(mDir, &quot;rules.xml&quot;));
+
+void writeRules(List&lt;FeatureRule&gt; rules) {
+    FileOutputStream fos = null;
+    try {
+        fos = mFile.startWrite();                              // temp file
+        final TypedXmlSerializer out = Xml.resolveSerializer(fos);   // binary XML (ABX)
+        out.startTag(null, &quot;rules&quot;); out.attributeInt(null, &quot;version&quot;, VERSION);
+        for (FeatureRule r : rules) { ... &lt;rule id= minBattery= allowWhenCharging=/&gt; ... }
+        mFile.finishWrite(fos);                                 // atomic rename
+    } catch (IOException e) {
+        if (fos != null) mFile.failWrite(fos);                  // old file untouched
+    }
+}
+
+// FeatureGateService: debounced, many rules in a short time -&gt; one write
+private void scheduleWrite() {
+    mIoHandler.removeCallbacks(mWriteRunnable);
+    mIoHandler.postDelayed(mWriteRunnable, WRITE_DELAY_MS);     // 500 ms
+}
+private void writeRulesNow() {                                  // on IoThread
+    final List&lt;FeatureRule&gt; snapshot;
+    synchronized (mLock) { snapshot = new ArrayList&lt;&gt;(mRules.values()); }   // copy under lock
+    mStore.writeRules(snapshot);                                            // write outside it
+}</code></pre></figure></details></article><article class=q><h3><span class=n>29</span>What if the rules file is corrupt?</h3><span class=star>Must know</span><div class=a><p>“<b>Fail-open</b>: <code>readRules</code> catches every parse error and returns an empty list. A bad file must never boot-loop system_server, because a crash in onStart is a crash during boot, and it must not leave the user without Back or Home. Each saved rule is also re-validated: the app may have been uninstalled or the feature removed by an update. A file with a newer version number is ignored. For a security-critical policy you'd choose fail-closed; this is a battery policy, so availability wins. I'd say that trade-off out loud.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureGateStore.readRules  +  FeatureGateService.java : 115-144</figcaption><pre><code>// readRules(): missing or corrupt file -&gt; empty list, never an exception
+} catch (FileNotFoundException e) {
+    Slog.i(TAG, &quot;No rules file yet, starting empty&quot;);
+} catch (IOException | XmlPullParserException | RuntimeException e) {
+    Slog.e(TAG, &quot;Rules file unreadable, starting empty&quot;, e);    // FAIL-OPEN
+    rules.clear();
+}
+// newer file version than we understand -&gt; ignore it
+
+// FeatureGateService.loadRules(), called from onStart()
+for (FeatureRule r : saved) {
+    if (isValidSavedRule(r)) mRules.put(r.getFeatureId(), r); else skipped++;
+}
+// A saved rule can go stale: feature removed in an update, app uninstalled, bad value.
+private boolean isValidSavedRule(FeatureRule r) {
+    if (min &lt; 0 || min &gt; 100) return false;
+    try { mCatalog.enforceValid(r.getFeatureId()); return true; }
+    catch (ServiceSpecificException e) { return false; }
+}</code></pre></figure></details></article><article class=q><h3><span class=n>30</span>How does the on/off switch work? Why ‘dormant’ instead of stopping the service?</h3><span class=star>Must know</span><div class=a><p>“A <code>Settings.Global</code> key, off by default, persisted by SettingsProvider and writable only with WRITE_SECURE_SETTINGS. The service watches it with a ContentObserver whose callbacks run on my handler. Turning it off runs the same snapshot/diff: every blocked feature becomes allowed, so enforcers lift everything, but rules are kept. While off, setRule/removeRule/registerListener throw ERROR_SERVICE_DISABLED.</p>
+<p>System services can't be stopped at runtime and a binder can't be unregistered from servicemanager, so ‘dormant’ is the realistic design. In the Settings app I added a <code>TogglePreferenceController</code> on the System screen that just reads and writes that key, and hides itself on builds without the service.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureGateService.java : 169-192  +  Settings FeatureGatePreferenceController</figcaption><pre><code>// FeatureGateService: called at phase 500 and on every change (on mHandler)
+private void onEnabledSettingsChanged() {
+    // Read OUTSIDE the lock: it&#x27;s a call into SettingsProvider.
+    final boolean enabled = Settings.Global.getInt(cr, Settings.Global.FEATURE_GATE_ENABLED, 0) == 1;
+    final ArrayMap&lt;String, Boolean&gt; changes;
+    synchronized (mLock) {
+        if (enabled == mEnabled) return;
+        ... before = snapshotLocked(ids); mEnabled = enabled; changes = diffLocked(ids, before);
+    }
+    notifyListenerAsync(changes);           // switching off lifts every block
+}
+private void enforceEnabled() {             // setRule/removeRule/registerListener refuse
+    synchronized (mLock) {
+        if (!mEnabled) throw new ServiceSpecificException(ERROR_SERVICE_DISABLED, &quot;...&quot;);
+    }
+}
+
+// packages/apps/Settings/src/com/android/settings/system/FeatureGatePreferenceController.java
+public class FeatureGatePreferenceController extends TogglePreferenceController {
+    @Override public int getAvailabilityStatus() {
+        return mContext.getSystemService(Context.FEATURE_GATE_SERVICE) != null
+                ? AVAILABLE : UNSUPPORTED_ON_DEVICE;       // hide on builds without the service
+    }
+    @Override public boolean isChecked() {
+        return Settings.Global.getInt(..., FEATURE_GATE_ENABLED, 0) == 1;
+    }
+    @Override public boolean setChecked(boolean isChecked) {
+        return Settings.Global.putInt(..., FEATURE_GATE_ENABLED, isChecked ? 1 : 0);
+    }
+}
+// system_dashboard_fragment.xml: &lt;SwitchPreferenceCompat android:key=&quot;feature_gate_enabled&quot;
+//        settings:controller=&quot;com.android.settings.system.FeatureGatePreferenceController&quot;/&gt;</code></pre></figure></details></article><article class=q><h3><span class=n>31</span>Why Settings.Global and not Settings.Secure or a system property?</h3><span class=opt>Likely follow-up</span><div class=a><p>“Global is device-wide; Secure is per user. A system property is lost or awkward to persist across reboots (only <code>persist.*</code> survive), isn't observable with a ContentObserver, and isn't meant for user-facing settings. Settings also gives me the standard Settings UI pattern, backup rules and a permission model.”</p></div></article></section><section class=band id="bugs"><h2>Bugs, debugging and testing</h2><article class=q><h3><span class=n>32</span>Tell me about a difficult bug. (Boot loop: tell it as a story)</h3><span class=star>Must know</span><div class=a><p><b>Situation:</b> “After I added the on/off switch and turned it on, the device boot-looped after a reboot.”</p>
+<p><b>Investigation:</b> “adb works during the boot animation. logcat showed <code>FATAL EXCEPTION IN SYSTEM PROCESS</code>, a NullPointerException from my service during boot phase 500, and zygote restarting system_server again and again.”</p>
+<p><b>Root cause:</b> “At phase 500 my settings handler ran the notify path <b>directly on system_server's main thread</b>, and it unboxed a field declared as <code>Boolean</code>, which was still null. Because the setting is persisted, every boot hit the same line: a deterministic crash during boot is a boot loop.”</p>
+<p><b>Fix:</b> “Post all notify work to my own handler thread, and use a primitive. Lessons: never do work on the main thread in boot phases, avoid boxed types for flags, and persisted state can turn a crash into a permanent boot loop, so the boot path must fail safe.”</p>
+<p class=warn>Before the interview, check what the repo shows for this field (see the fixes box at the top). Also recall how you got the device back; they may ask.</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureGateService.java : 146-167, 295-298</figcaption><pre><code>// AFTER the fix: the setting is read at phase 500, but all notify work is POSTED
+@Override public void onBootPhase(int phase) {
+    if (phase == PHASE_SYSTEM_SERVICES_READY) {
+        ... registerContentObserver(..., new ContentObserver(mHandler) {...});
+        onEnabledSettingsChanged();          // computes the diff only
+        registerBatteryReceiver();
+        ...
+    }
+}
+private void notifyListenerAsync(ArrayMap&lt;String, Boolean&gt; changes) {
+    if (changes.isEmpty()) return;
+    mHandler.post(() -&gt; notifyListeners(changes));   // never on system_server&#x27;s main thread
+}
+// BEFORE: notifyListeners(changes) was called directly here, on the main thread during
+// phase 500, and a field declared as Boolean (boxed, null by default) was unboxed -&gt; NPE.</code></pre></figure></details></article><article class=q><h3><span class=n>33</span>Other bugs you found?</h3><span class=star>Must know</span><div class=a><ul><li><b><code>Boolean.getBoolean</code> instead of <code>parseBoolean</code></b>: getBoolean reads a <i>system property</i> named by the string, so allowWhenCharging was always false. Caught by comparing <code>dumpsys</code> with the saved file.</li>
+<li><b><code>failed != null || failed.length &gt; 0</code></b>: with an empty array, the first condition is true, so <code>||</code> short-circuits and every suspension was logged as a refusal. Caught by comparing <code>dumpsys package</code> with my own log.</li>
+<li><b>CE vs DE storage</b> (above).</li></ul>
+<p>“Each one I caught by comparing two independent views of the same state: my dumpsys versus the file, or versus PackageManager.”</p></div></article><article class=q><h3><span class=n>34</span>How do you debug and observe the service?</h3><span class=star>Must know</span><div class=a><p>“<code>dumpsys feature_gate</code> prints enabled state, battery, every rule with ALLOWED/BLOCKED, each enforcer's own state (for SystemUI the exact disable flags) and the listener count. <code>cmd feature_gate</code> has set-rule, remove-rule, check, features, and internal-check, which tests the LocalServices path the camera uses. I fake battery with <code>dumpsys battery set level / unplug</code>. For performance I added Perfetto trace sections (<code>FG:onBattery</code>, <code>FG:setRule</code>, <code>FG:writeRules</code>…) and a counter of blocked features, and took a boot trace to measure the cost of StartFeatureGateService.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureGateService.java : 507-606  +  Perfetto patch</figcaption><pre><code>$ adb shell dumpsys feature_gate
+FeatureGate state:
+ enabled: true battery: 30%, charging: false
+ rules (2):
+    FeatureRule{nav_back, minBattery = 50%, allowWhenCharging = false} -&gt; BLOCKED
+    FeatureRule{camera, minBattery = 50%, allowWhenCharging = false} -&gt; BLOCKED
+  enforcers: ...  enforcer state: SystemUiEnforcer: blocked=[nav_back] flags1=0x400000 ...
+ listeners: 1
+
+$ adb shell cmd feature_gate set-rule|remove-rule|check|features|internal-check|notify-blocked
+
+// Perfetto (patch 0001, TRACE_TAG_SYSTEM_SERVER = atrace category &quot;ss&quot;)
+Trace.traceBegin(TRACE_TAG, &quot;FG:onBattery&quot;);  try { ... } finally { Trace.traceEnd(TRACE_TAG); }
+// sections: FG:loadRules, FG:onSettingsChanged, FG:onBattery, FG:notify,
+//           FG:setRule, FG:removeRule, FG:writeRules
+Trace.traceCounter(TRACE_TAG, &quot;FG:blockedFeatures&quot;, blocked.size());
+// + &quot;StartFeatureGateService&quot; section from SystemServer&#x27;s TimingsTraceAndSlog</code></pre></figure><figure><figcaption>README.md : Build &amp; try it</figcaption><pre><code>adb root
+adb shell settings put global feature_gate_enabled 1     # off by default
+adb shell dumpsys battery unplug &amp;&amp; adb shell dumpsys battery set level 30
+adb shell cmd feature_gate set-rule nav_back 50 false     # Back button disappears
+adb shell cmd feature_gate set-rule camera 50 false       # camera open fails, toast shown
+adb shell cmd feature_gate set-rule app:com.android.deskclock 50 false   # Clock suspended
+adb shell dumpsys feature_gate
+adb shell settings put global feature_gate_enabled 0     # everything lifts, rules kept
+adb shell dumpsys battery reset</code></pre></figure></details></article><article class=q><h3><span class=n>35</span>How did you test it?</h3><span class=star>Must know</span><div class=a><p>“Manually on a Pixel 9 Pro userdebug build: shell commands, faked battery levels, the Kotlin console app as a real client for the listener API, and cross-checking dumpsys of my service against <code>dumpsys statusbar</code>, <code>dumpsys package</code> and the saved file. Honestly, there are no automated tests yet; that's next. I'd unit-test the rule logic and snapshot/diff with fake battery input, add a test for the corrupt-file path, and add a fuzzer for the binder interface. AOSP expects that: right now I have <code>EXCEPTION_NO_FUZZER</code> in the soong bindings, and I'd replace it.”</p>
+<p class=tip>Being honest about missing tests and naming what you'd add scores better than pretending.</p></div></article></section><section class=band id="design"><h2>Design questions and follow-ups</h2><article class=q><h3><span class=n>36</span>What are the limitations? What would you improve?</h3><span class=star>Must know</span><div class=a><ul><li><b>Flapping</b> at the threshold: battery at 49↔50% would hide and show Back repeatedly. Add <b>hysteresis</b>: block below 50, unblock only at 53, or require charging.</li>
+<li><b>Multi-user</b>: rules are device-wide and app suspension runs for the system user only. I'd store rules per user or apply suspension for each running user.</li>
+<li><b>Camera</b>: already-open sessions aren't closed.</li>
+<li><b>Only battery</b> as a condition. Generalise to a <code>Condition</code> interface: Battery Saver, thermal status, time window, so a rule is “feature X allowed when all conditions pass”.</li>
+<li><b>Callbacks</b>: one oneway call per feature; I'd batch one map per change.</li>
+<li><b>Logging</b> in the hot path: <code>isAllowedLocked</code> logs on every call, including camera opens. I'd remove those or put them behind a debug flag.</li>
+<li><b>Tests and a fuzzer</b>.</li></ul></div></article><article class=q><h3><span class=n>37</span>Design: an enterprise admin wants to push rules remotely to 10,000 devices. How?</h3><span class=star>Must know</span><div class=a><p>“Keep FeatureGate as the on-device enforcement point. Add a privileged MDM/device-owner app holding <code>MANAGE_FEATURE_GATES</code>; it receives policy from the server (push via FCM, plus periodic pull for missed pushes), validates it, and calls <code>setRule</code>. The service stays the single source of truth and persists the rules, so they apply offline and at boot. I'd add a <b>policy version</b> so the device can report what it applied, and an audit log of who changed what (I already log the calling UID). In a real product this could plug into DevicePolicyManager, which already has a device-owner model and camera/app restrictions.”</p></div></article><article class=q><h3><span class=n>38</span>How is this different from DevicePolicyManager or Battery Saver?</h3><span class=star>Must know</span><div class=a><p>“DevicePolicyManager can disable the camera, suspend apps and restrict the status bar, but it needs a device or profile owner, and it has no notion of conditions like battery. It's static policy. Battery Saver reduces background work and performance globally; it doesn't block specific features. FeatureGate is <b>conditional, per-feature</b> policy. In a product I'd likely build it on top of DPM's enforcement points rather than duplicate them, but building it myself is how I learned those enforcement points.”</p></div></article><article class=q><h3><span class=n>39</span>What happens to your service and its clients if system_server crashes?</h3><span class=opt>Likely follow-up</span><div class=a><p>“If system_server dies, zygote dies with it and restarts, and every app process is killed too, a soft reboot. So clients don't need to re-register: they're restarted as well. My service starts fresh: loads rules from disk in onStart, reconciles app suspension at boot. Because a crash in my code is a crash of system_server, I catch RuntimeException around each enforcer, and I fail-open on bad data.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureEnforcer.java  +  FeatureGateService.java : 328-366</figcaption><pre><code>// Called on FeatureGate&#x27;s service thread, never while FeatureGate&#x27;s lock is held.
+interface FeatureEnforcer {
+    String getName();
+    Set&lt;String&gt; getHandledFeatures();
+    void onFeatureStateChanged(String featureId, boolean allowed);
+    default void dump(PrintWriter pw) {}
+}
+
+private void registerEnforcer(FeatureEnforcer enforcer) {   // constructor only
+    for (String id : enforcer.getHandledFeatures()) {
+        final FeatureEnforcer old = mEnforcers.put(id, enforcer);
+        if (old != null) throw new IllegalStateException(id + &quot; handled by both ...&quot;);
+    }
+}
+
+private void dispatchToEnforcers(ArrayMap&lt;String, Boolean&gt; changes) {  // on mHandler, no lock
+    for (...) {
+        final FeatureEnforcer enforcer = enforcerFor(featureId);   // &quot;app:&quot; prefix -&gt; AppEnforcer
+        if (enforcer == null) { Slog.i(TAG, &quot;No enforcer yet for &quot; + featureId); continue; }
+        try {
+            enforcer.onFeatureStateChanged(featureId, allowed);
+            if (!allowed) LocalServices.getService(FeatureGateInternal.class).notifyBlocked(featureId);
+        } catch (RuntimeException e) {
+            // One broken enforcer must not crash system_server or stop the others.
+            Slog.e(TAG, &quot;enforcer &quot; + enforcer.getName() + &quot; failed for &quot; + featureId, e);
+        }
+    }
+}</code></pre></figure></details></article><article class=q><h3><span class=n>40</span>If 200 apps register listeners, does it scale?</h3><span class=opt>Likely follow-up</span><div class=a><p>“Registration is cheap: a RemoteCallbackList entry and a death link. On a change, I make one oneway call per listener per changed feature from one thread. Oneway calls go into each target process's async buffer, which is limited; a stuck app that never drains it only affects its own buffer, and the call doesn't block me. Improvements: batch all changes into one callback, and only allow privileged apps to register, which SELinux already does today.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureGateService.java : 61, 301-325, 491-505</figcaption><pre><code>private final RemoteCallbackList&lt;IFeatureGateListener&gt; mListeners = new RemoteCallbackList&lt;&gt;();
+
+public void registerListener(IFeatureGateListener listener) {     // Binder call
+    if (listener == null) throw new IllegalArgumentException(&quot;listener is null&quot;);
+    enforceEnabled();
+    mListeners.register(listener);          // linkToDeath inside: dead clients removed
+}
+
+// notifyListeners: runs only on mHandler, so broadcasts never overlap and stay in order
+final int n = mListeners.beginBroadcast();
+try {
+    for (int i = 0; i &lt; n; i++) {
+        final IFeatureGateListener l = mListeners.getBroadcastItem(i);
+        for (int j = 0; j &lt; changes.size(); j++) {
+            try { l.onFeatureStateChanged(changes.keyAt(j), changes.valueAt(j)); }
+            catch (RemoteException e) { /* client died: RemoteCallbackList removes it */ }
+        }
+    }
+} finally {
+    mListeners.finishBroadcast();
+}</code></pre></figure></details></article><article class=q><h3><span class=n>41</span>Why ArrayMap/ArraySet instead of HashMap?</h3><span class=opt>Likely follow-up</span><div class=a><p>“Android's ArrayMap stores keys and values in two sorted arrays and uses binary search. For small collections, a few dozen rules, it uses much less memory than HashMap (no Entry objects) and is fast enough. That's the framework convention in system_server, where memory matters.”</p></div></article><article class=q><h3><span class=n>42</span>Why not poll the battery level instead of a broadcast?</h3><span class=opt>Likely follow-up</span><div class=a><p>“Polling wastes CPU and battery, which is ironic for a battery service, and it adds delay. BATTERY_CHANGED is sticky, so registering gives the current value instantly and then every change. I ignore updates where my two values didn't change.”</p></div><details><summary>Code to show</summary><figure><figcaption>FeatureGateService.java : 222-249, 295-346</figcaption><pre><code>// 1. Battery broadcast arrives on our own handler thread
+private void onBatteryIntent(Intent intent) {                       // 222
+    final int percent = level * 100 / scale;
+    final boolean charging = plugged != 0;
+    final ArrayMap&lt;String, Boolean&gt; changes;
+    synchronized (mLock) {                                         // 235
+        if (mBatteryKnown &amp;&amp; percent == mBatteryPercent &amp;&amp; charging == mCharging)
+            return;                       // temperature/voltage-only update: ignore
+        final ArraySet&lt;String&gt; ids = new ArraySet&lt;&gt;(mRules.keySet());
+        final ArrayMap&lt;String, Boolean&gt; before = snapshotLocked(ids);   // 2. state BEFORE
+        mBatteryPercent = percent; mCharging = charging; mBatteryKnown = true;
+        changes = diffLocked(ids, before);                              // 3. only what CHANGED
+    }
+    notifyListenerAsync(changes);                                   // 4. act OUTSIDE the lock
+}
+
+private void notifyListeners(ArrayMap&lt;String, Boolean&gt; changes) {  // 301, runs on mHandler
+    dispatchToEnforcers(changes);          // 5. SystemUI / camera / app enforcers
+    // 6. oneway callbacks to every registered app (RemoteCallbackList)
+    updateRestrictionNotification();       // 7. ongoing notification
+}</code></pre></figure></details></article></section>
+<style>
+table{border-collapse:collapse;width:100%;max-width:980px} td{border-top:1px solid var(--rule);padding:10px 12px 10px 0;vertical-align:top}
+td:first-child{font-weight:700;width:38%}
+</style>
+<section class=band id=rapid><h2>Rapid facts: one-line answers</h2><table class=stack><tbody><tr><td>Where does the service run?</td><td>In system_server, started in <code>startOtherServices()</code>.</td></tr><tr><td>What&#x27;s the service name in servicemanager?</td><td><code>feature_gate</code> (<code>Context.FEATURE_GATE_SERVICE</code>).</td></tr><tr><td>Which boot phase do you use?</td><td>500, SYSTEM_SERVICES_READY: settings observer, battery receiver; then app reconcile and notification posted to my thread.</td></tr><tr><td>How many locks?</td><td>One leaf lock, <code>mLock</code>. No calls out while holding it.</td></tr><tr><td>Who can change rules?</td><td>Holders of <code>MANAGE_FEATURE_GATES</code> (signature|privileged) + shell.</td></tr><tr><td>Who can find the service?</td><td><code>platform_app</code> and shell; <code>neverallow</code> for <code>untrusted_app_all</code>.</td></tr><tr><td>Where are rules saved?</td><td><code>/data/system/featuregate/rules.xml</code>, AtomicFile, binary XML, versioned, debounced 500 ms on IoThread.</td></tr><tr><td>Default state?</td><td>Off. <code>Settings.Global.feature_gate_enabled = 0</code>.</td></tr><tr><td>Camera block result for the app?</td><td><code>CameraAccessException</code> with CAMERA_DISABLED, plus a toast.</td></tr><tr><td>App block mechanism?</td><td><code>setPackagesSuspended</code> with a dialog; reconciled at boot.</td></tr><tr><td>Nav block mechanism?</td><td><code>IStatusBarService.disable/disable2</code> with FeatureGate's own token.</td></tr><tr><td>Listener threading?</td><td>Oneway from system_server; delivered on the app's chosen Executor.</td></tr><tr><td>AOSP version and device?</td><td>android-15.0.0_r36, Pixel 9 Pro, <code>aosp_caiman-userdebug</code>.</td></tr></tbody></table>
+<p class=tip style="margin-top:24px">Code snippets are trimmed with <code>...</code>; line numbers refer to <code>src/frameworks/base/…/FeatureGateService.java</code> in your repo.</p></section>
+</body></html>
