@@ -234,7 +234,7 @@ public final class FeatureGateService extends SystemService {
 
         synchronized (mLock) {
             if (mBatteryKnown && percent == mBatteryPercent && charging == mCharging) {
-                return; // nothing we use changed (temperature/voltag-only update
+                return; // nothing we use changed (temperature/voltag-only update)
             }
 
             final ArraySet<String> ids = new ArraySet<>(mRules.keySet());
